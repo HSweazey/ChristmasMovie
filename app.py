@@ -56,6 +56,24 @@ html, body, [class*="st-"], .stMarkdown, p, label { font-family: 'Quicksand', sa
 h1, h2, h3, .xmas-title { font-family: 'Mountains of Christmas', cursive !important; letter-spacing: .5px; }
 h1 { font-size: 3.4rem !important; color: #fff8e7; text-shadow: 0 0 18px rgba(255, 210, 63, .45); }
 h3 { color: #ffd23f; }
+
+/* Force light text so it never depends on config.toml or the device's light/dark setting */
+.stApp { color-scheme: dark; color: #fff8e7; }
+.stMarkdown, .stMarkdown p, .stMarkdown li, .stMarkdown span,
+[data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] *,
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] *,
+[data-testid="stRadio"] label, [data-testid="stRadio"] label *,
+[data-testid="stCheckbox"] label, [data-testid="stCheckbox"] label *,
+button[data-baseweb="tab"], button[data-baseweb="tab"] *,
+[data-testid="stTab"], [data-testid="stTab"] * { color: #fff8e7 !important; }
+button[data-baseweb="tab"][aria-selected="true"], button[data-baseweb="tab"][aria-selected="true"] *,
+[data-testid="stTab"][aria-selected="true"], [data-testid="stTab"][aria-selected="true"] * { color: #ffd23f !important; }
+h1, h2 { color: #fff8e7 !important; }
+h3 { color: #ffd23f !important; }
+[data-testid="stCaptionContainer"] { opacity: .85; }
+.stButton > button, [data-testid^="stBaseButton"] { color: #fff8e7; background-color: #0f3d24; }
+.stButton > button[kind="primary"], [data-testid="stBaseButton-primary"] { background: linear-gradient(180deg, #e63946, #b3202c); }
+.stButton > button:disabled { opacity: .45; }
 .block-container { padding-top: 4.2rem !important; }
 header[data-testid="stHeader"] { background: transparent; }
 
