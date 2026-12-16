@@ -7,7 +7,7 @@ from streamlit_gsheets import GSheetsConnection
 
 st.set_page_config(page_title="🎄 Christmas Movie Picker", page_icon="🎅", layout="wide")
 
-PLATFORMS = ["Netflix", "Hulu", "Disney+", "Max", "Prime Video", "Peacock", "Apple TV", "Home Library", "Other"]
+PLATFORMS = ["Netflix", "Hulu", "Disney+", "Max", "Prime Video", "Peacock", "Hallmark", "Apple TV", "Home Library", "Other"]
 REQUIRED_COLUMNS = ["Title", "Platform", "Watched"]
 
 
@@ -126,7 +126,7 @@ button[data-baseweb="tab"] { font-size: 1.05rem; }
 /* Tree */
 .tree-wrap { text-align: center; }
 .tree-wrap svg { width: 100%; max-width: 340px; height: auto; }
-.tree-caption { color: #fff8e7; font-family: 'Mountains of Christmas', cursive; font-size: 1.5rem; }
+.tree-caption { color: #fff8e7; font-size: 1.1rem; font-weight: 600; margin-top: .25rem; }
 .star-glow { animation: starpulse 2.4s ease-in-out infinite; transform-origin: 150px 28px; }
 @keyframes starpulse { 0%, 100% { opacity: 1; } 50% { opacity: .8; } }
 .orn { animation: ornglow 3s ease-in-out infinite; }
@@ -314,6 +314,13 @@ with tab3:
     if df.empty:
         st.info("No movies yet. Add some in the Add Movie tab!")
 
+    if not df.empty:
+        h_title, h_plat, h_status, h_action, _ = st.columns([4, 2, 2, 3, 1])
+        h_title.markdown("**Movie**")
+        h_plat.markdown("**Platform**")
+        h_status.markdown("**Status**")
+        h_action.markdown("**Change status**")
+
     for idx, row in df.iterrows():
         watched = bool(watched_mask.iloc[idx])
         if view == "Unwatched" and watched:
@@ -321,17 +328,18 @@ with tab3:
         if view == "Watched" and not watched:
             continue
 
-        c_title, c_plat, c_watch, c_del = st.columns([5, 2, 3, 1], vertical_alignment="center")
-        c_title.markdown(f"🎁 ~~{row['Title']}~~" if watched else f"🎬 **{row['Title']}**")
-        c_plat.caption(row["Platform"] or "—")
+        c_title, c_plat, c_status, c_watch, c_del = st.columns([4, 2, 2, 3, 1], vertical_alignment="center")
+        c_title.markdown(f"**{row['Title']}**")
+        c_plat.write(row["Platform"] or "—")
+        c_status.write("✅ Watched" if watched else "🎬 Not watched")
 
         if watched:
-            if c_watch.button("↩️ Unwatch", key=f"unwatch_{idx}", use_container_width=True):
+            if c_watch.button("↩️ Mark as not watched", key=f"unwatch_{idx}", use_container_width=True):
                 df.loc[idx, "Watched"] = ""
                 save(df)
                 st.rerun()
         else:
-            if c_watch.button("✅ Watched", key=f"watch_{idx}", use_container_width=True):
+            if c_watch.button("✅ Mark as watched", key=f"watch_{idx}", use_container_width=True):
                 df.loc[idx, "Watched"] = "Yes"
                 save(df)
                 st.toast(f"Ornament added for '{row['Title']}'! 🎄")
