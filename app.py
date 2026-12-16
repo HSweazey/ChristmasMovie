@@ -1,119 +1,338 @@
-import streamlit as st
-from streamlit_gsheets import GSheetsConnection
-import pandas as pd
+import math
 import random
 
-st.set_page_config(page_title="🎄 Christmas Movie Picker", page_icon="🎅")
+import pandas as pd
+import streamlit as st
+from streamlit_gsheets import GSheetsConnection
 
-# 1. ESTABLISH CONNECTION
-# This connects to the Google Sheet defined in your secrets
+st.set_page_config(page_title="🎄 Christmas Movie Picker", page_icon="🎅", layout="wide")
+
+PLATFORMS = ["Netflix", "Hulu", "Disney+", "Max", "Prime Video", "Peacock", "Apple TV", "Home Library", "Other"]
+REQUIRED_COLUMNS = ["Title", "Platform", "Watched"]
+
+
+# ==========================================
+# FESTIVE STYLING (snow, twinkling lights, theme)
+# ==========================================
+def festive_css():
+    rng = random.Random(42)
+
+    # Falling snow
+    flakes = []
+    for _ in range(45):
+        left = rng.uniform(0, 100)
+        size = rng.uniform(4, 11)
+        dur = rng.uniform(9, 20)
+        delay = -rng.uniform(0, 20)
+        drift = rng.uniform(-40, 40)
+        opacity = rng.uniform(0.4, 0.95)
+        flakes.append(
+            f'<i class="flake" style="left:{left:.1f}vw;width:{size:.1f}px;height:{size:.1f}px;'
+            f"opacity:{opacity:.2f};animation-duration:{dur:.1f}s;animation-delay:{delay:.1f}s;"
+            f'--drift:{drift:.0f}px"></i>'
+        )
+
+    # String of lights
+    colors = ["#ff3b3b", "#ffd23f", "#3bd16f", "#3b9eff", "#ff7bd5"]
+    bulbs = []
+    for i in range(40):
+        c = colors[i % len(colors)]
+        delay = rng.uniform(0, 2)
+        dur = rng.uniform(1.2, 2.6)
+        bulbs.append(
+            f'<b style="--c:{c};animation-duration:{dur:.2f}s;animation-delay:-{delay:.2f}s;'
+            f'margin-top:{6 if i % 2 else 0}px"></b>'
+        )
+
+    css = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@400;700&family=Quicksand:wght@400;600&display=swap');
+
+.stApp {
+    background: radial-gradient(ellipse at top, #14502f 0%, #0b2e1a 55%, #061a0f 100%);
+    background-attachment: fixed;
+}
+html, body, [class*="st-"], .stMarkdown, p, label { font-family: 'Quicksand', sans-serif; }
+h1, h2, h3, .xmas-title { font-family: 'Mountains of Christmas', cursive !important; letter-spacing: .5px; }
+h1 { font-size: 3.4rem !important; color: #fff8e7; text-shadow: 0 0 18px rgba(255, 210, 63, .45); }
+h3 { color: #ffd23f; }
+.block-container { padding-top: 4.2rem !important; }
+header[data-testid="stHeader"] { background: transparent; }
+
+/* Buttons */
+.stButton > button { border-radius: 999px; border: 2px solid #ffd23f; font-weight: 600; }
+.stButton > button[kind="primary"] {
+    background: linear-gradient(180deg, #e63946, #b3202c);
+    box-shadow: 0 0 14px rgba(230, 57, 70, .6);
+}
+.stButton > button:hover { border-color: #fff; transform: translateY(-1px); }
+
+/* Tabs */
+button[data-baseweb="tab"] { font-size: 1.05rem; }
+
+/* Falling snow */
+.flake {
+    position: fixed; top: -20px; z-index: 999990; pointer-events: none;
+    background: #fff; border-radius: 50%; filter: blur(.5px);
+    animation: fall linear infinite;
+}
+@keyframes fall {
+    0%   { transform: translate3d(0, -5vh, 0); }
+    50%  { transform: translate3d(var(--drift), 55vh, 0); }
+    100% { transform: translate3d(calc(var(--drift) * -1), 108vh, 0); }
+}
+
+/* Twinkling lights */
+.lights {
+    position: fixed; top: 0; left: 0; right: 0; height: 34px; z-index: 999991;
+    display: flex; justify-content: space-around; pointer-events: none;
+}
+.lights::before {
+    content: ""; position: absolute; top: 4px; left: 0; right: 0; height: 2px;
+    background: #0a1f12; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08);
+}
+.lights b {
+    position: relative; width: 11px; height: 16px; background: var(--c);
+    border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; margin-top: 4px;
+    box-shadow: 0 0 12px 3px var(--c); animation: twinkle ease-in-out infinite;
+}
+.lights b::before {
+    content: ""; position: absolute; top: -4px; left: 2px; width: 7px; height: 5px;
+    background: #2b2b2b; border-radius: 2px;
+}
+@keyframes twinkle {
+    0%, 100% { opacity: 1; filter: brightness(1.3); }
+    50%      { opacity: .25; filter: brightness(.6); box-shadow: 0 0 3px 0 var(--c); }
+}
+
+/* Tree */
+.tree-wrap { text-align: center; }
+.tree-wrap svg { width: 100%; max-width: 340px; height: auto; }
+.tree-caption { color: #fff8e7; font-family: 'Mountains of Christmas', cursive; font-size: 1.5rem; }
+.star-glow { animation: starpulse 2.4s ease-in-out infinite; transform-origin: 150px 28px; }
+@keyframes starpulse { 0%, 100% { opacity: 1; } 50% { opacity: .8; } }
+.orn { animation: ornglow 3s ease-in-out infinite; }
+@keyframes ornglow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.35); } }
+</style>
+"""
+    css += '<div class="lights">' + "".join(bulbs) + "</div>"
+    css += "".join(flakes)
+    st.markdown(css, unsafe_allow_html=True)
+
+
+# ==========================================
+# TREE (one ornament per watched movie, star always lit)
+# ==========================================
+ORNAMENT_COLORS = ["#e63946", "#ffd23f", "#3b9eff", "#c0c7d1", "#b565e8", "#ff7bd5", "#ff9f1c", "#2ec4b6"]
+
+
+def _tree_slots():
+    """Fixed ornament positions inside the tree, shuffled so it fills in evenly."""
+    slots = []
+    for r in range(9):
+        y = 88 + r * 22
+        half = 0.62 * (y - 50) / 220 * 125
+        n = r + 1
+        spacing = 2 * half / n
+        for i in range(n):
+            x = 150 + ((i + 0.5) - n / 2) * spacing
+            slots.append((x, y + (5 if i % 2 else 0)))
+    random.Random(7).shuffle(slots)
+    return slots
+
+
+def tree_svg(count):
+    slots = _tree_slots()
+    shown = min(count, len(slots))
+    parts = [
+        '<svg viewBox="0 0 300 330" xmlns="http://www.w3.org/2000/svg">',
+        '<defs><radialGradient id="glow"><stop offset="0" stop-color="#fff3a0" stop-opacity=".9"/>'
+        '<stop offset="1" stop-color="#ffd23f" stop-opacity="0"/></radialGradient></defs>',
+        '<rect x="136" y="285" width="28" height="35" rx="3" fill="#6b4226"/>',
+        '<polygon points="150,140 25,290 275,290" fill="#1b6b3a"/>',
+        '<polygon points="150,85 50,215 250,215" fill="#1f7d44"/>',
+        '<polygon points="150,40 75,140 225,140" fill="#299a52"/>',
+        '<g class="star-glow">',
+        '<circle cx="150" cy="30" r="26" fill="url(#glow)"/>',
+        '<polygon points="150,10 156,24 171,24 159,33 163,48 150,39 137,48 141,33 129,24 144,24" fill="#ffd23f" stroke="#fff3a0" stroke-width="1"/>',
+        "</g>",
+    ]
+    for n in range(shown):
+        x, y = slots[n]
+        c = ORNAMENT_COLORS[n % len(ORNAMENT_COLORS)]
+        delay = (n * 0.37) % 3
+        parts.append(
+            f'<g class="orn" style="animation-delay:-{delay:.2f}s">'
+            f'<rect x="{x - 2:.1f}" y="{y - 10:.1f}" width="4" height="4" fill="#d4af37"/>'
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="7" fill="{c}"/>'
+            f'<circle cx="{x - 2.2:.1f}" cy="{y - 2.5:.1f}" r="1.8" fill="#fff" fill-opacity=".75"/></g>'
+        )
+    parts.append("</svg>")
+    return "".join(parts), count - shown
+
+
+# ==========================================
+# DATA
+# ==========================================
+festive_css()
+
 conn = st.connection("gsheets", type=GSheetsConnection)
-
-# 2. FETCH DATA
-# We use ttl=0 so it doesn't cache; we want instant updates if Mom adds a movie
+# ttl=0 so edits made in the Google Sheet show up immediately
 df = conn.read(worksheet="Movies", ttl=0)
 
-# Clean up dataframe (ensure columns exist even if empty)
-required_columns = ["Title", "Platform", "Watched"]
-for col in required_columns:
+for col in REQUIRED_COLUMNS:
     if col not in df.columns:
         df[col] = ""
+df = df.dropna(subset=["Title"]).reset_index(drop=True)
+df["Platform"] = df["Platform"].fillna("")
+df["Watched"] = df["Watched"].fillna("").astype(str)
+
+
+def is_watched(series):
+    return series.str.strip().str.lower() == "yes"
+
+
+def save(new_df):
+    conn.update(worksheet="Movies", data=new_df)
+
+
+watched_mask = is_watched(df["Watched"])
+unwatched_df = df[~watched_mask]
+watched_count = int(watched_mask.sum())
+
+if "selected_movie" not in st.session_state:
+    st.session_state.selected_movie = None
+if "reset_n" not in st.session_state:
+    st.session_state.reset_n = 0
+
+# Drop the picked movie if it was deleted / marked watched from the Manage tab
+sel = st.session_state.selected_movie
+if sel is not None and sel["Title"] not in set(unwatched_df["Title"]):
+    st.session_state.selected_movie = None
 
 # --- HEADER ---
 st.title("🎅 Christmas Movie Picker")
 st.markdown("### *For You & Mom*")
 
-# --- TAB LAYOUT ---
-tab1, tab2, tab3 = st.tabs(["🍿 Pick a Movie", "➕ Add Movie", "📋 View List"])
+tab1, tab2, tab3 = st.tabs(["🍿 Pick a Movie", "➕ Add Movie", "📋 Manage Movies"])
 
 # ==========================================
 # TAB 1: PICK A MOVIE
 # ==========================================
 with tab1:
-    # FILTER: Create the "Pool" of movies to pick from
-    # We only want movies where 'Watched' is NOT 'Yes'
-    unwatched_df = df[df["Watched"] != "Yes"]
-    
-    # OPTIONAL FILTER: By Platform
-    all_platforms = unwatched_df["Platform"].unique().tolist()
-    # Clean up nan/empty platforms
-    all_platforms = [p for p in all_platforms if pd.notna(p) and p != ""]
-    
-    use_filter = st.checkbox("Filter by Streaming Service?")
-    if use_filter:
-        selected_platform = st.selectbox("Which service?", all_platforms)
-        pool = unwatched_df[unwatched_df["Platform"] == selected_platform]
-    else:
-        pool = unwatched_df
+    left, right = st.columns([3, 2], gap="large")
 
-    st.divider()
+    with left:
+        platforms = sorted({p for p in unwatched_df["Platform"] if p})
+        use_filter = st.checkbox("Filter by Streaming Service?")
+        if use_filter and platforms:
+            selected_platform = st.selectbox("Which service?", platforms)
+            pool = unwatched_df[unwatched_df["Platform"] == selected_platform]
+        else:
+            pool = unwatched_df
 
-    # THE "SPIN" BUTTON
-    if "selected_movie" not in st.session_state:
-        st.session_state.selected_movie = None
+        st.divider()
 
-    col1, col2 = st.columns([1, 2])
-    
-    with col1:
-        if st.button("🎁 PICK A MOVIE", type="primary"):
-            if not pool.empty:
-                # Randomly sample 1 row
-                st.session_state.selected_movie = pool.sample(1).iloc[0]
-            else:
-                st.error("No movies left to watch in this category! Time to add more.")
+        c1, c2 = st.columns([1, 1])
+        with c1:
+            if st.button("🎁 PICK A MOVIE", type="primary", use_container_width=True):
+                if not pool.empty:
+                    st.session_state.selected_movie = pool.sample(1).iloc[0]
+                else:
+                    st.error("No movies left to watch in this category! Time to add more.")
+        with c2:
+            if st.button("🔄 Draw Again", use_container_width=True):
+                st.session_state.selected_movie = None
+                st.rerun()
 
-    # DRAW AGAIN (Just clears the selection so you can click Pick again)
-    with col2:
-        if st.button("🔄 Draw Again"):
-            st.session_state.selected_movie = None
-            st.rerun()
-
-    # DISPLAY SELECTION
-    if st.session_state.selected_movie is not None:
         movie = st.session_state.selected_movie
-        st.success(f"### Tonight's Movie: **{movie['Title']}**")
-        st.info(f"📺 Watch it on: **{movie['Platform']}**")
+        if movie is not None:
+            st.success(f"### Tonight's Movie: **{movie['Title']}**")
+            st.info(f"📺 Watch it on: **{movie['Platform']}**")
 
-        # MARK AS WATCHED
-        st.markdown("---")
-        st.write("Finished watching?")
-        if st.button(f"✅ Mark '{movie['Title']}' as Watched"):
-            # Update the original dataframe
-            # We find the index of the selected movie and update 'Watched' column
-            # Note: We match by Title to be safe
-            df.loc[df["Title"] == movie["Title"], "Watched"] = "Yes"
-            
-            # Write back to Google Sheets
-            conn.update(worksheet="Movies", data=df)
-            
-            st.balloons()
-            st.session_state.selected_movie = None
-            st.toast("Movie marked as watched! Refreshing...")
-            st.rerun()
+            st.markdown("---")
+            st.write("Finished watching?")
+            if st.button(f"✅ Mark '{movie['Title']}' as Watched"):
+                df.loc[(df["Title"] == movie["Title"]) & ~watched_mask, "Watched"] = "Yes"
+                save(df)
+                st.balloons()
+                st.session_state.selected_movie = None
+                st.toast("Ornament added to the tree! 🎄")
+                st.rerun()
+        elif unwatched_df.empty and not df.empty:
+            st.success("🎉 You've watched every movie on the list! Add more, or start a new season in the Manage tab.")
+
+    with right:
+        svg, overflow = tree_svg(watched_count)
+        st.markdown(f'<div class="tree-wrap">{svg}</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="tree-wrap tree-caption">{watched_count} of {len(df)} movies watched</div>',
+            unsafe_allow_html=True,
+        )
+        if overflow > 0:
+            st.caption(f"The tree is full! (+{overflow} more ornaments than fit)")
 
 # ==========================================
 # TAB 2: ADD MOVIE
 # ==========================================
 with tab2:
-    with st.form("add_movie_form"):
+    with st.form("add_movie_form", clear_on_submit=True):
         new_title = st.text_input("Movie Title")
-        new_platform = st.selectbox("Platform", ["Netflix", "Hulu", "Disney+", "Max", "Prime Video", "Peacock", "Apple TV","Home Library", "Other"])
+        new_platform = st.selectbox("Platform", PLATFORMS)
         submitted = st.form_submit_button("Add to Database")
-        
-        if submitted and new_title:
-            # Create a new row
-            new_row = pd.DataFrame([{"Title": new_title, "Platform": new_platform, "Watched": ""}])
-            # Append to current dataframe
-            updated_df = pd.concat([df, new_row], ignore_index=True)
-            # Update Google Sheet
-            conn.update(worksheet="Movies", data=updated_df)
-            st.success(f"Added '{new_title}' to the list!")
+
+        if submitted and new_title.strip():
+            new_row = pd.DataFrame([{"Title": new_title.strip(), "Platform": new_platform, "Watched": ""}])
+            save(pd.concat([df, new_row], ignore_index=True))
+            st.success(f"Added '{new_title.strip()}' to the list!")
             st.rerun()
 
 # ==========================================
-# TAB 3: VIEW LIST
+# TAB 3: MANAGE MOVIES
 # ==========================================
 with tab3:
-    st.write("### All Movies")
-    st.dataframe(df)
-    st.caption("You can edit this data directly in the Google Sheet if you need to fix a typo.")
+    view = st.radio("Show", ["All", "Unwatched", "Watched"], horizontal=True)
+
+    if df.empty:
+        st.info("No movies yet. Add some in the Add Movie tab!")
+
+    for idx, row in df.iterrows():
+        watched = bool(watched_mask.iloc[idx])
+        if view == "Unwatched" and watched:
+            continue
+        if view == "Watched" and not watched:
+            continue
+
+        c_title, c_plat, c_watch, c_del = st.columns([5, 2, 3, 1], vertical_alignment="center")
+        c_title.markdown(f"🎁 ~~{row['Title']}~~" if watched else f"🎬 **{row['Title']}**")
+        c_plat.caption(row["Platform"] or "—")
+
+        if watched:
+            if c_watch.button("↩️ Unwatch", key=f"unwatch_{idx}", use_container_width=True):
+                df.loc[idx, "Watched"] = ""
+                save(df)
+                st.rerun()
+        else:
+            if c_watch.button("✅ Watched", key=f"watch_{idx}", use_container_width=True):
+                df.loc[idx, "Watched"] = "Yes"
+                save(df)
+                st.toast(f"Ornament added for '{row['Title']}'! 🎄")
+                st.rerun()
+
+        if c_del.button("🗑️", key=f"del_{idx}", help="Delete this movie"):
+            save(df.drop(index=idx).reset_index(drop=True))
+            st.rerun()
+
+    st.caption("You can also edit this data directly in the Google Sheet if you need to fix a typo.")
+
+    st.divider()
+    st.markdown("### 🎄 New Christmas Season")
+    st.write("Clears the Watched column for every movie so the tree is bare again. Your movie list stays.")
+    confirm = st.checkbox("I'm sure, reset all watch history", key=f"confirm_reset_{st.session_state.reset_n}")
+    if st.button("🔁 Reset Watch History", disabled=not confirm):
+        df["Watched"] = ""
+        save(df)
+        st.session_state.reset_n += 1
+        st.session_state.selected_movie = None
+        st.toast("Fresh start! Happy new season 🎅")
+        st.rerun()
