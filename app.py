@@ -1,5 +1,7 @@
-import math
+import html
 import random
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
@@ -7,8 +9,9 @@ from streamlit_gsheets import GSheetsConnection
 
 st.set_page_config(page_title="🎄 Christmas Movie Picker", page_icon="🎅", layout="wide")
 
-PLATFORMS = ["Netflix", "Hulu", "Disney+", "Max", "Prime Video", "Peacock", "Hallmark", "Apple TV", "Home Library", "Other"]
-REQUIRED_COLUMNS = ["Title", "Platform", "Watched"]
+PLATFORMS = ["Netflix", "Hulu", "Disney+", "Max", "Prime Video", "Peacock", "Apple TV", "Home Library", "Hallmark", "Other"]
+REQUIRED_COLUMNS = ["Title", "Platform", "Watched", "Date Watched"]
+TIMEZONE = ZoneInfo("America/New_York")  # so "today" is right even if the server runs in UTC
 
 
 # ==========================================
@@ -125,12 +128,33 @@ button[data-baseweb="tab"] { font-size: 1.05rem; }
 
 /* Tree */
 .tree-wrap { text-align: center; }
-.tree-wrap svg { width: 100%; max-width: 340px; height: auto; }
+.tree-box { position: relative; width: 100%; max-width: 340px; margin: 0 auto; }
+.tree-box svg { width: 100%; height: auto; display: block; }
 .tree-caption { color: #fff8e7; font-size: 1.1rem; font-weight: 600; margin-top: .25rem; }
 .star-glow { animation: starpulse 2.4s ease-in-out infinite; transform-origin: 150px 28px; }
 @keyframes starpulse { 0%, 100% { opacity: 1; } 50% { opacity: .8; } }
-.orn { animation: ornglow 3s ease-in-out infinite; }
-@keyframes ornglow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.35); } }
+
+/* Ornaments: hover (desktop) or tap (phone) to see the movie */
+.orn {
+    position: absolute; width: 5.2%; aspect-ratio: 1; transform: translate(-50%, -50%);
+    border-radius: 50%; cursor: pointer; outline: none;
+    background: radial-gradient(circle at 32% 30%, #fff 0 9%, var(--c) 10% 100%);
+    box-shadow: 0 0 6px 1px var(--c); animation: ornglow 3s ease-in-out infinite;
+}
+.orn::before {
+    content: ""; position: absolute; left: 50%; top: -22%; width: 30%; height: 26%;
+    transform: translateX(-50%); background: #d4af37; border-radius: 1px;
+}
+.orn::after {
+    content: attr(data-tip); position: absolute; left: 50%; bottom: 150%; transform: translateX(-50%);
+    width: max-content; max-width: 170px; padding: 6px 10px; border-radius: 8px;
+    background: #fff8e7; color: #0b2e1a; font-size: .8rem; font-weight: 600; line-height: 1.25;
+    white-space: pre-line; text-align: center; box-shadow: 0 2px 10px rgba(0, 0, 0, .5);
+    opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s;
+}
+.orn:hover, .orn:focus { z-index: 50; animation: none; box-shadow: 0 0 12px 4px #fff; }
+.orn:hover::after, .orn:focus::after { opacity: 1; visibility: visible; }
+@keyframes ornglow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.3); } }
 </style>
 """
     css += '<div class="lights">' + "".join(bulbs) + "</div>"
@@ -159,10 +183,17 @@ def _tree_slots():
     return slots
 
 
-def tree_svg(count):
+def fmt_date(value):
+    d = pd.to_datetime(value, errors="coerce")
+    return "" if pd.isna(d) else f"{d:%b} {d.day}, {d.year}"
+
+
+def tree_html(watched_rows):
+    """watched_rows: DataFrame of watched movies. One hoverable/tappable ornament each."""
     slots = _tree_slots()
-    shown = min(count, len(slots))
+    shown = min(len(watched_rows), len(slots))
     parts = [
+        '<div class="tree-box">',
         '<svg viewBox="0 0 300 330" xmlns="http://www.w3.org/2000/svg">',
         '<defs><radialGradient id="glow"><stop offset="0" stop-color="#fff3a0" stop-opacity=".9"/>'
         '<stop offset="1" stop-color="#ffd23f" stop-opacity="0"/></radialGradient></defs>',
@@ -173,20 +204,21 @@ def tree_svg(count):
         '<g class="star-glow">',
         '<circle cx="150" cy="30" r="26" fill="url(#glow)"/>',
         '<polygon points="150,10 156,24 171,24 159,33 163,48 150,39 137,48 141,33 129,24 144,24" fill="#ffd23f" stroke="#fff3a0" stroke-width="1"/>',
-        "</g>",
+        "</g></svg>",
     ]
-    for n in range(shown):
+    for n, (_, row) in enumerate(watched_rows.head(shown).iterrows()):
         x, y = slots[n]
         c = ORNAMENT_COLORS[n % len(ORNAMENT_COLORS)]
+        date = fmt_date(row["Date Watched"])
+        tip = html.escape(f"{row['Title']}\n{'Watched ' + date if date else 'Watched (date not recorded)'}", quote=True)
+        tip = tip.replace("\n", "&#10;")
         delay = (n * 0.37) % 3
         parts.append(
-            f'<g class="orn" style="animation-delay:-{delay:.2f}s">'
-            f'<rect x="{x - 2:.1f}" y="{y - 10:.1f}" width="4" height="4" fill="#d4af37"/>'
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="7" fill="{c}"/>'
-            f'<circle cx="{x - 2.2:.1f}" cy="{y - 2.5:.1f}" r="1.8" fill="#fff" fill-opacity=".75"/></g>'
+            f'<div class="orn" tabindex="0" role="img" data-tip="{tip}" aria-label="{tip}" '
+            f'style="left:{x / 3:.2f}%;top:{y / 3.3:.2f}%;--c:{c};animation-delay:-{delay:.2f}s"></div>'
         )
-    parts.append("</svg>")
-    return "".join(parts), count - shown
+    parts.append("</div>")
+    return "".join(parts), len(watched_rows) - shown
 
 
 # ==========================================
@@ -202,12 +234,33 @@ for col in REQUIRED_COLUMNS:
     if col not in df.columns:
         df[col] = ""
 df = df.dropna(subset=["Title"]).reset_index(drop=True)
+df["Title"] = df["Title"].astype(str).str.strip()
 df["Platform"] = df["Platform"].fillna("")
 df["Watched"] = df["Watched"].fillna("").astype(str)
+df["Date Watched"] = df["Date Watched"].fillna("").astype(str)
 
 
 def is_watched(series):
     return series.str.strip().str.lower() == "yes"
+
+
+def sort_key(titles):
+    """Alphabetical, ignoring case and a leading 'The ' / 'A ' / 'An '."""
+    return titles.str.lower().str.replace(r"^(the|a|an)\s+", "", regex=True)
+
+
+def today_str():
+    return datetime.now(TIMEZONE).strftime("%Y-%m-%d")
+
+
+def mark_watched(frame, where):
+    frame.loc[where, "Watched"] = "Yes"
+    frame.loc[where, "Date Watched"] = today_str()
+
+
+def mark_unwatched(frame, where):
+    frame.loc[where, "Watched"] = ""
+    frame.loc[where, "Date Watched"] = ""
 
 
 def save(new_df):
@@ -217,6 +270,7 @@ def save(new_df):
 watched_mask = is_watched(df["Watched"])
 unwatched_df = df[~watched_mask]
 watched_count = int(watched_mask.sum())
+watched_df = df[watched_mask].sort_values(["Date Watched", "Title"], key=lambda c: c.str.lower())
 
 if "selected_movie" not in st.session_state:
     st.session_state.selected_movie = None
@@ -271,7 +325,7 @@ with tab1:
             st.markdown("---")
             st.write("Finished watching?")
             if st.button(f"✅ Mark '{movie['Title']}' as Watched"):
-                df.loc[(df["Title"] == movie["Title"]) & ~watched_mask, "Watched"] = "Yes"
+                mark_watched(df, (df["Title"] == movie["Title"]) & ~watched_mask)
                 save(df)
                 st.balloons()
                 st.session_state.selected_movie = None
@@ -281,14 +335,16 @@ with tab1:
             st.success("🎉 You've watched every movie on the list! Add more, or start a new season in the Manage tab.")
 
     with right:
-        svg, overflow = tree_svg(watched_count)
-        st.markdown(f'<div class="tree-wrap">{svg}</div>', unsafe_allow_html=True)
+        tree, overflow = tree_html(watched_df)
+        st.markdown(f'<div class="tree-wrap">{tree}</div>', unsafe_allow_html=True)
         st.markdown(
             f'<div class="tree-wrap tree-caption">{watched_count} of {len(df)} movies watched</div>',
             unsafe_allow_html=True,
         )
         if overflow > 0:
             st.caption(f"The tree is full! (+{overflow} more ornaments than fit)")
+        elif watched_count:
+            st.caption("Tap or hover an ornament to see the movie.")
 
 # ==========================================
 # TAB 2: ADD MOVIE
@@ -309,38 +365,46 @@ with tab2:
 # TAB 3: MANAGE MOVIES
 # ==========================================
 with tab3:
+    search = st.text_input("🔍 Search movies", placeholder="Type part of a title or platform…")
     view = st.radio("Show", ["All", "Unwatched", "Watched"], horizontal=True)
 
     if df.empty:
         st.info("No movies yet. Add some in the Add Movie tab!")
 
     if not df.empty:
-        h_title, h_plat, h_status, h_action, _ = st.columns([4, 2, 2, 3, 1])
+        h_title, h_plat, h_status, h_action, _ = st.columns([3, 2, 4, 3, 1])
         h_title.markdown("**Movie**")
         h_plat.markdown("**Platform**")
         h_status.markdown("**Status**")
         h_action.markdown("**Change status**")
 
-    for idx, row in df.iterrows():
+    shown_rows = 0
+    # Sorted A-Z for display only; idx stays the row's real position so edits hit the right row
+    for idx, row in df.sort_values("Title", key=sort_key).iterrows():
         watched = bool(watched_mask.iloc[idx])
         if view == "Unwatched" and watched:
             continue
         if view == "Watched" and not watched:
             continue
+        q = search.strip().lower()
+        if q and q not in row["Title"].lower() and q not in row["Platform"].lower():
+            continue
+        shown_rows += 1
 
-        c_title, c_plat, c_status, c_watch, c_del = st.columns([4, 2, 2, 3, 1], vertical_alignment="center")
+        c_title, c_plat, c_status, c_watch, c_del = st.columns([3, 2, 4, 3, 1], vertical_alignment="center")
         c_title.markdown(f"**{row['Title']}**")
         c_plat.write(row["Platform"] or "—")
-        c_status.write("✅ Watched" if watched else "🎬 Not watched")
+        when = fmt_date(row["Date Watched"]) if watched else ""
+        c_status.write(("✅ Watched" + (f" · {when}" if when else "")) if watched else "🎬 Not watched")
 
         if watched:
             if c_watch.button("↩️ Mark as not watched", key=f"unwatch_{idx}", use_container_width=True):
-                df.loc[idx, "Watched"] = ""
+                mark_unwatched(df, idx)
                 save(df)
                 st.rerun()
         else:
             if c_watch.button("✅ Mark as watched", key=f"watch_{idx}", use_container_width=True):
-                df.loc[idx, "Watched"] = "Yes"
+                mark_watched(df, idx)
                 save(df)
                 st.toast(f"Ornament added for '{row['Title']}'! 🎄")
                 st.rerun()
@@ -348,6 +412,9 @@ with tab3:
         if c_del.button("🗑️", key=f"del_{idx}", help="Delete this movie"):
             save(df.drop(index=idx).reset_index(drop=True))
             st.rerun()
+
+    if not df.empty and shown_rows == 0:
+        st.info("No movies match.")
 
     st.caption("You can also edit this data directly in the Google Sheet if you need to fix a typo.")
 
@@ -357,6 +424,7 @@ with tab3:
     confirm = st.checkbox("I'm sure, reset all watch history", key=f"confirm_reset_{st.session_state.reset_n}")
     if st.button("🔁 Reset Watch History", disabled=not confirm):
         df["Watched"] = ""
+        df["Date Watched"] = ""
         save(df)
         st.session_state.reset_n += 1
         st.session_state.selected_movie = None
